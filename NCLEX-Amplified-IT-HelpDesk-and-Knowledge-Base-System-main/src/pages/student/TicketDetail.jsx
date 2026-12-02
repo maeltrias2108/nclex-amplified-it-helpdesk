@@ -15,13 +15,20 @@ import {
 import { PageHeader } from '../../components/common/PageHeader';
 import { EmptyState } from '../../components/common/EmptyState';
 import { fmt, fmtTime, initials } from '../../data/seed';
+import { firebaseErrorMessage } from '../../firebase';
 
-export function TicketDetail({ data, updateData, notify, session, setView, selected, admin = false }) {
+export function TicketDetail({ data, notify, session, setView, selected, sendTicketMessage, setTicketStatus, admin = false }) {
   const [replyText, setReplyText] = useState('');
   const [sending, setSending] = useState(false);
 
-  const ticket = data.tickets.find((t) => t.id === selected?.ticketId) ||
-    (admin ? data.tickets[0] : data.tickets.find((t) => t.owner === session.email));
+  const selectedTicket = data.tickets.find((t) => t.id === selected?.ticketId);
+  const ticket = admin
+    ? selectedTicket || (!selected?.ticketId ? data.tickets[0] : null)
+    : selectedTicket?.owner?.toLowerCase() === session.email.toLowerCase()
+      ? selectedTicket
+      : !selected?.ticketId
+        ? data.tickets.find((t) => t.owner?.toLowerCase() === session.email.toLowerCase())
+        : null;
 
   if (!ticket) {
     return (
@@ -42,92 +49,31 @@ export function TicketDetail({ data, updateData, notify, session, setView, selec
     ? [ticket.attachment]
     : [];
 
-  const handleSendReply = (e) => {
+  const handleSendReply = async (e) => {
     e.preventDefault();
     const text = replyText.trim();
-    if (!text) return;
+    if (!text || isLocked) return;
 
     setSending(true);
-
-    setTimeout(() => {
-      const now = new Date().toISOString();
-      const newMessage = {
-        id: `msg-${Date.now()}`,
-        ticketId: ticket.id,
-        author: session.name,
-        owner: session.email,
-        isSupport: admin,
-        body: text,
-        createdAt: now
-      };
-
-      const updatedTickets = data.tickets.map((t) =>
-        t.id === ticket.id
-          ? {
-              ...t,
-              updatedAt: now,
-              status: admin && t.status === 'Pending' ? 'In Progress' : t.status
-            }
-          : t
-      );
-
-      // Notify the other party
-      const notifyRecipient = admin ? ticket.owner : 'admin';
-      const newNotification = {
-        id: `note-${Date.now()}`,
-        owner: notifyRecipient,
-        title: `Reply on ${ticket.id}`,
-        message: `${session.name} replied: "${text.slice(0, 50)}..."`,
-        date: now,
-        read: false,
-        ticketId: ticket.id
-      };
-
-      updateData('messages', [...data.messages, newMessage]);
-      updateData('tickets', updatedTickets);
-      updateData('notifications', [newNotification, ...data.notifications]);
-
+    try {
+      await sendTicketMessage(ticket, text);
       setReplyText('');
-      setSending(false);
       notify('Your message was added to the ticket thread.');
-    }, 400);
+    } catch (error) {
+      notify(firebaseErrorMessage(error), 'error');
+    } finally {
+      setSending(false);
+    }
   };
 
-  const handleAdminStatusChange = (newStatus) => {
+  const handleAdminStatusChange = async (newStatus) => {
     if (!admin || newStatus === ticket.status) return;
-
-    const now = new Date().toISOString();
-    const historyEntry = {
-      from: ticket.status,
-      to: newStatus,
-      changedAt: now,
-      changedBy: session.name || 'Administrator'
-    };
-
-    const updatedTickets = data.tickets.map((t) =>
-      t.id === ticket.id
-        ? {
-            ...t,
-            status: newStatus,
-            updatedAt: now,
-            statusHistory: [...(t.statusHistory || []), historyEntry]
-          }
-        : t
-    );
-
-    const studentNotification = {
-      id: `note-${Date.now()}`,
-      owner: ticket.owner,
-      title: `${ticket.id} Status Updated`,
-      message: `Your ticket status is now "${newStatus}".`,
-      date: now,
-      read: false,
-      ticketId: ticket.id
-    };
-
-    updateData('tickets', updatedTickets);
-    updateData('notifications', [studentNotification, ...data.notifications]);
-    notify(`Ticket ${ticket.id} status changed to ${newStatus}.`);
+    try {
+      await setTicketStatus(ticket.id, newStatus);
+      notify(`Ticket ${ticket.id} status changed to ${newStatus}.`);
+    } catch (error) {
+      notify(firebaseErrorMessage(error), 'error');
+    }
   };
 
   return (
@@ -212,7 +158,7 @@ export function TicketDetail({ data, updateData, notify, session, setView, selec
                         attachment.dataUrl ? (
                           <img
                             key={`${attachment.name}-${index}`}
-                            src={attachment.dataUrl}
+                            src={attachment.dataUrl || attachment.url}
                             alt={attachment.name}
                           />
                         ) : null

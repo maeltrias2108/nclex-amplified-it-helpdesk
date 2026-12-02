@@ -16,8 +16,11 @@ import { PageHeader } from '../../components/common/PageHeader';
 import { fmt } from '../../data/seed';
 
 export function AdminDashboard({ setView, data, session }) {
-  const pending = data.tickets.filter((t) => t.status === 'Pending').length;
-  const inProgress = data.tickets.filter((t) => t.status === 'In Progress').length;
+  const activeTickets = data.tickets.filter((ticket) =>
+    ticket.manuallyArchived !== true && ['Pending', 'In Progress'].includes(ticket.status)
+  );
+  const pending = activeTickets.filter((t) => t.status === 'Pending').length;
+  const inProgress = activeTickets.filter((t) => t.status === 'In Progress').length;
   const resolved = data.tickets.filter((t) => ['Resolved', 'Closed'].includes(t.status)).length;
   const total = data.tickets.length;
 
@@ -28,7 +31,7 @@ export function AdminDashboard({ setView, data, session }) {
     data.articles.filter((a) => !a.published || a.archived).length +
     data.faqs.filter((f) => !f.published || f.archived).length +
     data.announcements.filter((a) => !a.published || a.archived).length +
-    data.tickets.filter((t) => ['Resolved', 'Closed'].includes(t.status)).length;
+    data.tickets.filter((t) => t.manuallyArchived || ['Resolved', 'Closed'].includes(t.status)).length;
 
   return (
     <div className="page-container admin-dashboard-page">
@@ -104,7 +107,7 @@ export function AdminDashboard({ setView, data, session }) {
           </div>
 
           <div className="dashboard-list">
-            {data.tickets.slice(0, 4).map((ticket) => (
+            {activeTickets.slice(0, 4).map((ticket) => (
               <button
                 type="button"
                 className="dashboard-ticket-admin-card"
@@ -128,7 +131,7 @@ export function AdminDashboard({ setView, data, session }) {
                 </div>
               </button>
             ))}
-            {!data.tickets.length && (
+            {!activeTickets.length && (
               <p className="empty-inline-text">No tickets in the queue.</p>
             )}
           </div>

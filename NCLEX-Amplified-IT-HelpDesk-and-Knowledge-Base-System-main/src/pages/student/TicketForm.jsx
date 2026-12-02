@@ -2,8 +2,9 @@ import React, { useState } from 'react';
 import { Send, Upload, X, ArrowLeft, Image, ShieldAlert, Monitor, Info } from 'lucide-react';
 import { PageHeader } from '../../components/common/PageHeader';
 import { TICKET_CATEGORIES } from '../../data/seed';
+import { firebaseErrorMessage } from '../../firebase';
 
-export function TicketForm({ setView, data, updateData, notify, session }) {
+export function TicketForm({ setView, createTicket, notify, session }) {
   const [form, setForm] = useState({
     subject: '',
     category: TICKET_CATEGORIES[0],
@@ -67,7 +68,7 @@ export function TicketForm({ setView, data, updateData, notify, session }) {
     setAttachments((current) => current.filter((_, index) => index !== indexToRemove));
   };
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
     const subject = form.subject.trim();
     const description = form.description.trim();
@@ -83,64 +84,24 @@ export function TicketForm({ setView, data, updateData, notify, session }) {
     }
 
     setLoading(true);
-
-    setTimeout(() => {
-      const now = new Date().toISOString();
-      const ticketId = `TKT-${Math.floor(1000 + Math.random() * 8999)}`;
-
-      const newTicket = {
-        id: ticketId,
-        owner: session.email,
+    try {
+      const ticket = await createTicket({
         ownerName: session.name,
         subject,
         category: form.category,
         priority: form.priority,
         description,
         platform: form.platform.trim() || 'Not specified',
-        attachment: attachments[0] || null,
         attachments,
-        status: 'Pending',
-        createdAt: now,
-        updatedAt: now,
-        assignee: 'Support Desk Queue',
-        statusHistory: [
-          {
-            from: null,
-            to: 'Pending',
-            changedAt: now,
-            changedBy: session.name
-          }
-        ]
-      };
-
-      const newNotification = {
-        id: `note-${Date.now()}`,
-        owner: session.email,
-        title: `Ticket ${ticketId} Submitted`,
-        message: `Your request "${subject}" has been queued for IT review.`,
-        date: now,
-        read: false,
-        ticketId
-      };
-
-      // Notify admin about new incoming ticket
-      const adminNotification = {
-        id: `note-${Date.now() + 1}`,
-        owner: 'admin',
-        title: `New Ticket ${ticketId} Received`,
-        message: `${session.name} submitted: "${subject}"`,
-        date: now,
-        read: false,
-        ticketId
-      };
-
-      updateData('tickets', [newTicket, ...data.tickets]);
-      updateData('notifications', [adminNotification, newNotification, ...data.notifications]);
-
+        assignee: 'Support Desk Queue'
+      });
+      notify(`Ticket ${ticket.id} created successfully.`);
+      setView('tickets', { ticketId: ticket.id });
+    } catch (error) {
+      notify(firebaseErrorMessage(error), 'error');
+    } finally {
       setLoading(false);
-      notify(`Ticket ${ticketId} created successfully.`);
-      setView('tickets', { ticketId });
-    }, 600);
+    }
   };
 
   return (

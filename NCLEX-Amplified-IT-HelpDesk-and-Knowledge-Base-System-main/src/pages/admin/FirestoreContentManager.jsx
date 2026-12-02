@@ -16,7 +16,7 @@ import { EmptyState } from '../../components/common/EmptyState';
 import { RichTextContent, richTextToPlainText } from '../../components/common/RichTextContent';
 import { CATEGORY_NAMES, normalizeCategory } from '../../category-config';
 import { firebaseErrorMessage } from '../../firebase';
-import { formatManilaDateTime, isAnnouncementExpired } from '../../data/announcement-time';
+import { formatManilaDateTime, isAnnouncementExpired, isAnnouncementScheduled } from '../../data/announcement-time';
 import { useAnnouncementClock } from '../../hooks/useAnnouncementClock';
 
 const CONTENT_TYPE_CONFIG = {
@@ -208,9 +208,7 @@ export function FirestoreContentManager({
             {items.map((item) => {
               const isPublished = item.published !== false;
               const isArchived = item.archived === true;
-              const scheduledAt = new Date(item.publishedAt || item.date).getTime();
-              const isScheduled = type === 'announcements' && isPublished && !isArchived
-                && Number.isFinite(scheduledAt) && scheduledAt > announcementNow;
+              const isScheduled = type === 'announcements' && isAnnouncementScheduled(item, announcementNow);
               const titleText = item.title || item.question;
 
               return (
@@ -221,6 +219,13 @@ export function FirestoreContentManager({
 
                   <div className="item-summary-box">
                     <strong className="item-main-title">{titleText}</strong>
+                    {type === 'announcements' && (
+                      <small>
+                        {isScheduled ? 'Scheduled for ' : 'Published '}
+                        {formatManilaDateTime(item.publishedAt || item.date)}
+                        {(item.expirationDate || item.expiresAt) && ` - Expires ${formatManilaDateTime(item.expirationDate || item.expiresAt)}`}
+                      </small>
+                    )}
                   </div>
 
                   <div className="item-action-buttons">

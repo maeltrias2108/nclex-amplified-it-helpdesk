@@ -4,24 +4,14 @@ import { PageHeader } from '../../components/common/PageHeader';
 import { EmptyState } from '../../components/common/EmptyState';
 import { fmtTime } from '../../data/seed';
 
-export function Notifications({ data, updateData, session, setView, setConfirm }) {
+export function Notifications({ data, setNotificationRead, removeNotification, session, setView, setConfirm }) {
   const isAdmin = session.role === 'admin';
   const notes = data.notifications.filter((n) =>
     isAdmin ? n.owner === 'admin' : n.owner?.toLowerCase() === session.email.toLowerCase()
   );
 
-  const markAllRead = () => {
-    const updated = data.notifications.map((n) =>
-      notes.some((item) => item.id === n.id) ? { ...n, read: true } : n
-    );
-    updateData('notifications', updated);
-  };
-
-  const deleteNotification = (id) => {
-    updateData(
-      'notifications',
-      data.notifications.filter((n) => n.id !== id)
-    );
+  const markAllRead = async () => {
+    await Promise.all(notes.filter((note) => !note.read).map((note) => setNotificationRead(note.id, true)));
   };
 
   const confirmDeleteNotification = (notification) => {
@@ -30,20 +20,19 @@ export function Notifications({ data, updateData, session, setView, setConfirm }
       text: 'This removes the notification from your activity stream. Any linked announcement or ticket will remain unchanged.',
       confirmLabel: 'Delete Notification',
       isDanger: true,
-      action: () => {
-        deleteNotification(notification.id);
-        setConfirm(null);
+      action: async () => {
+        try {
+          await removeNotification(notification.id);
+        } finally {
+          setConfirm(null);
+        }
       },
       onClose: () => setConfirm(null)
     });
   };
 
-  const handleOpenNotification = (note) => {
-    // Mark as read
-    updateData(
-      'notifications',
-      data.notifications.map((n) => (n.id === note.id ? { ...n, read: true } : n))
-    );
+  const handleOpenNotification = async (note) => {
+    await setNotificationRead(note.id, true);
 
     if (note.ticketId) {
       setView(isAdmin ? 'ticket-detail' : 'ticket-detail', { ticketId: note.ticketId });

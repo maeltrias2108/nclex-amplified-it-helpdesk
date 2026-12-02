@@ -1,0 +1,24 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isAdmin() {
+      return request.auth != null
+        && firestore.exists(/databases/(default)/documents/admins/$(request.auth.uid));
+    }
+    function isActiveOwner(uid) {
+      return request.auth != null
+        && request.auth.uid == uid
+        && firestore.exists(/databases/(default)/documents/students/$(uid))
+        && firestore.get(/databases/(default)/documents/students/$(uid)).data.active == true;
+    }
+
+    match /ticketAttachments/{uid}/{ticketId}/{fileName} {
+      allow read: if isAdmin() || isActiveOwner(uid);
+      allow create: if isActiveOwner(uid)
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+  }
+}

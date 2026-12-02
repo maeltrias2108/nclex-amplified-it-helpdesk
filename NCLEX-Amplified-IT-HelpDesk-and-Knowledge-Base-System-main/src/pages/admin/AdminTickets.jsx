@@ -1,16 +1,18 @@
 import React, { useState } from 'react';
-import { Ticket, ArrowRight } from 'lucide-react';
+import { Ticket, ArrowRight, Archive, Trash2 } from 'lucide-react';
 import { PageHeader } from '../../components/common/PageHeader';
 import { SearchBox } from '../../components/common/SearchBox';
 import { EmptyState } from '../../components/common/EmptyState';
+import { firebaseErrorMessage } from '../../firebase';
 
-export function AdminTickets({ data, setView, selected }) {
+export function AdminTickets({ data, setView, selected, archiveTicket, removeTicket, setConfirm, notify }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState(selected?.adminTicketStatus || 'All statuses');
 
   const statuses = ['Pending', 'In Progress', 'Resolved', 'Closed'];
 
   const filtered = data.tickets.filter((ticket) => {
+    if (ticket.manuallyArchived || ['Resolved', 'Closed'].includes(ticket.status)) return false;
     const matchesStatus = statusFilter === 'All statuses'
       || (statusFilter === 'Resolved / Closed' && ['Resolved', 'Closed'].includes(ticket.status))
       || ticket.status === statusFilter;
@@ -105,6 +107,47 @@ export function AdminTickets({ data, setView, selected }) {
                     aria-label={`Open ticket ${ticket.id}`}
                   >
                     <ArrowRight size={17} />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-button"
+                    onClick={async () => {
+                      try {
+                        await archiveTicket(ticket.id, true);
+                        notify(`Ticket ${ticket.id} archived.`);
+                      } catch (error) {
+                        notify(firebaseErrorMessage(error), 'error');
+                      }
+                    }}
+                    aria-label={`Archive ticket ${ticket.id}`}
+                    title="Archive ticket"
+                  >
+                    <Archive size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-button button-danger-icon"
+                    onClick={() => setConfirm({
+                      title: 'Delete this ticket from the system?',
+                      text: `This permanently deletes ${ticket.id}, its messages, and its related notifications.`,
+                      confirmLabel: 'Delete Ticket',
+                      isDanger: true,
+                      action: async () => {
+                        try {
+                          await removeTicket(ticket);
+                          notify(`Ticket ${ticket.id} deleted.`);
+                        } catch (error) {
+                          notify(firebaseErrorMessage(error), 'error');
+                        } finally {
+                          setConfirm(null);
+                        }
+                      },
+                      onClose: () => setConfirm(null)
+                    })}
+                    aria-label={`Delete ticket ${ticket.id}`}
+                    title="Delete ticket"
+                  >
+                    <Trash2 size={16} />
                   </button>
                 </div>
               </div>

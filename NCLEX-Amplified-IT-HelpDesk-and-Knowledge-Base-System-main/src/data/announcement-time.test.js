@@ -56,3 +56,14 @@ test('student visibility follows exact publication and expiration instants', () 
   assert.equal(isAnnouncementActive({ published: true, publishedAt: '2026-09-27T04:00:00.001Z' }, now), false);
   assert.equal(isAnnouncementExpired({ published: true, expirationDate: '2026-09-27T04:00:00.000Z' }, now), true);
 });
+
+test('announcement dates accept Firestore Timestamp values', () => {
+  const now = Date.parse('2026-09-27T04:00:00.000Z');
+  const timestamp = { toDate: () => new Date('2026-09-27T05:00:00.000Z') };
+  assert.equal(toManilaDateTimeInput(timestamp), '2026-09-27T13:00');
+  assert.equal(isAnnouncementActive({ published: true, publishedAt: timestamp }, now), false);
+  assert.equal(validateAnnouncementTimes({
+    publishedAt: '2026-09-27T13:00',
+    preservedPublishedAt: timestamp
+  }, new Date(now)).publishedAt, '2026-09-27T05:00:00.000Z');
+});

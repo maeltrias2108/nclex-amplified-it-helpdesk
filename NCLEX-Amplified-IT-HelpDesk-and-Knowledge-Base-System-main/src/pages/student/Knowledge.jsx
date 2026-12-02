@@ -4,7 +4,7 @@ import { PageHeader } from '../../components/common/PageHeader';
 import { SearchBox } from '../../components/common/SearchBox';
 import { CategoryCards } from '../../components/common/CategoryCards';
 import { EmptyState } from '../../components/common/EmptyState';
-import { richTextToPlainText } from '../../components/common/RichTextContent';
+import { RichTextContent, richTextToPlainText } from '../../components/common/RichTextContent';
 import { normalizeCategory } from '../../category-config';
 import { fmt } from '../../data/seed';
 
@@ -84,7 +84,7 @@ export function Knowledge({ setView, data, contentState }) {
                 <span className="category-badge">{normalizeCategory(article.category)}</span>
               </div>
               <h2 className="article-card-title">{article.title}</h2>
-              <p className="article-card-summary">{article.summary}</p>
+              <RichTextContent className="article-card-summary" content={article.summary} />
               <div className="article-card-footer">
                 <span className="article-date">Updated {fmt(article.updatedAt)}</span>
                 <button

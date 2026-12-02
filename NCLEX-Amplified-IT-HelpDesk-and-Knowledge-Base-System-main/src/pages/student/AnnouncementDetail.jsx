@@ -3,12 +3,12 @@ import { ArrowLeft, Calendar, Clock, Bell, User } from 'lucide-react';
 import { PageHeader } from '../../components/common/PageHeader';
 import { EmptyState } from '../../components/common/EmptyState';
 import { RichTextContent } from '../../components/common/RichTextContent';
-import { formatManilaDateTime, isAnnouncementActive } from '../../data/announcement-time';
+import { formatManilaDateTime, isAnnouncementActive, isAnnouncementScheduled } from '../../data/announcement-time';
 import { useAnnouncementClock } from '../../hooks/useAnnouncementClock';
 
 export function AnnouncementDetail({ data, setView, selected, admin = false }) {
-  const now = useAnnouncementClock(data.announcements);
   const item = data.announcements.find((a) => a.id === selected.announcementId);
+  const now = useAnnouncementClock(data.announcements);
 
   if (!item || (!admin && !isAnnouncementActive(item, now))) {
     return (
@@ -44,7 +44,7 @@ export function AnnouncementDetail({ data, setView, selected, admin = false }) {
         <div className="announcement-meta-strip">
           <div className="meta-strip-item">
             <Calendar size={16} />
-            <span>Published: {formatManilaDateTime(pubDate)}</span>
+            <span>{isAnnouncementScheduled(item, now) ? 'Scheduled: ' : 'Published: '}{formatManilaDateTime(pubDate)}</span>
           </div>
           {expDate && (
             <div className="meta-strip-item">
@@ -59,9 +59,7 @@ export function AnnouncementDetail({ data, setView, selected, admin = false }) {
         </div>
 
         {item.summary && (
-          <div className="announcement-lead-callout">
-            <p>{item.summary}</p>
-          </div>
+          <RichTextContent className="announcement-lead-callout" content={item.summary} />
         )}
 
         <RichTextContent className="announcement-body-full" content={item.content} />

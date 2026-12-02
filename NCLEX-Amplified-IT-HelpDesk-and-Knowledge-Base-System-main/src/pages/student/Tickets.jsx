@@ -1,16 +1,18 @@
 import React, { useState } from 'react';
-import { Ticket, Search, Plus, Filter, ArrowRight } from 'lucide-react';
+import { Ticket, Search, Plus, ArrowRight, Trash2 } from 'lucide-react';
 import { PageHeader } from '../../components/common/PageHeader';
 import { SearchBox } from '../../components/common/SearchBox';
 import { EmptyState } from '../../components/common/EmptyState';
 import { fmt } from '../../data/seed';
 
-export function Tickets({ setView, data, session, selected }) {
+export function Tickets({ setView, data, session, selected, hideTicket, setConfirm, notify }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedStatus, setSelectedStatus] = useState(selected?.ticketStatus || 'All statuses');
 
   const userEmail = session.email.toLowerCase();
-  const myTickets = data.tickets.filter((t) => t.owner?.toLowerCase() === userEmail);
+  const myTickets = data.tickets.filter((t) =>
+    t.owner?.toLowerCase() === userEmail && t.studentHidden !== true
+  );
 
   const filtered = myTickets.filter((ticket) => {
     const matchesStatus = selectedStatus === 'All statuses' || ticket.status === selectedStatus;
@@ -77,34 +79,65 @@ export function Tickets({ setView, data, session, selected }) {
         {filtered.length > 0 ? (
           <div className="ticket-list-container">
             {filtered.map((ticket) => (
-              <button
-                type="button"
+              <div
                 className="ticket-row-card"
                 key={ticket.id}
-                onClick={() => setView('ticket-detail', { ticketId: ticket.id })}
               >
-                <div className="ticket-badge-col">
-                  <span className="ticket-id-tag">{ticket.id}</span>
-                </div>
+                <button
+                  type="button"
+                  className="ticket-row-open"
+                  onClick={() => setView('ticket-detail', { ticketId: ticket.id })}
+                >
+                  <div className="ticket-badge-col">
+                    <span className="ticket-id-tag">{ticket.id}</span>
+                  </div>
 
-                <div className="ticket-main-col">
-                  <strong className="ticket-subject">{ticket.subject}</strong>
-                  <span className="ticket-sub-meta">
-                    {ticket.category} &bull; Submitted {fmt(ticket.createdAt)} &bull; Last updated {fmt(ticket.updatedAt)}
-                  </span>
-                </div>
+                  <div className="ticket-main-col">
+                    <strong className="ticket-subject">{ticket.subject}</strong>
+                    <span className="ticket-sub-meta">
+                      {ticket.category} &bull; Submitted {fmt(ticket.createdAt)} &bull; Last updated {fmt(ticket.updatedAt)}
+                    </span>
+                  </div>
 
-                <div className="ticket-status-col">
-                  <span className={`status-pill ${ticket.status.toLowerCase().replace(/\s+/g, '-')}`}>
-                    {ticket.status}
-                  </span>
-                  <span className={`priority-tag ${ticket.priority.toLowerCase()}`}>
-                    {ticket.priority}
-                  </span>
-                </div>
+                  <div className="ticket-status-col">
+                    <span className={`status-pill ${ticket.status.toLowerCase().replace(/\s+/g, '-')}`}>
+                      {ticket.status}
+                    </span>
+                    <span className={`priority-tag ${ticket.priority.toLowerCase()}`}>
+                      {ticket.priority}
+                    </span>
+                  </div>
 
-                <ArrowRight size={16} className="row-arrow" />
-              </button>
+                  <ArrowRight size={16} className="row-arrow" />
+                </button>
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label={`Remove ticket ${ticket.id} from your list`}
+                  title="Remove from my list"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setConfirm({
+                      title: 'Remove this ticket from your list?',
+                      text: 'The ticket and its conversation will remain available to the support team.',
+                      confirmLabel: 'Remove from My List',
+                      action: async () => {
+                        try {
+                          await hideTicket(ticket.id);
+                          notify('Ticket removed from your list.');
+                        } catch (error) {
+                          notify(error.message || 'The ticket could not be removed.', 'error');
+                        } finally {
+                          setConfirm(null);
+                        }
+                      },
+                      onClose: () => setConfirm(null)
+                    });
+                  }}
+                >
+                  <Trash2 size={16} />
+                </button>
+              </div>
             ))}
           </div>
         ) : (

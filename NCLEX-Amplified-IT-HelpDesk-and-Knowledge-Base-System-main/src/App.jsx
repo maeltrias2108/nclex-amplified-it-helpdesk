@@ -13,6 +13,15 @@ import {
   firebaseCreateContent,
   firebaseUpdateContent,
   firebaseDeleteContent,
+  firebaseSubscribeTicketData,
+  firebaseCreateTicket,
+  firebaseSendTicketMessage,
+  firebaseSetTicketStatus,
+  firebaseSetTicketArchived,
+  firebaseHideTicketForStudent,
+  firebaseDeleteTicket,
+  firebaseSetNotificationRead,
+  firebaseDeleteNotification,
   firebaseSyncStudentProfile,
   firebaseLogout,
   firebaseErrorMessage
@@ -299,10 +308,195 @@ export function App() {
     };
   }, [session?.role]);
 
+  useEffect(() => {
+    if (!session || !firebaseConfigured) return undefined;
+    return firebaseSubscribeTicketData(session, {
+      onTickets: (tickets) => setData((current) => ({ ...current, tickets })),
+      onMessages: (messages) => setData((current) => ({ ...current, messages })),
+      onNotifications: (notifications) => setData((current) => ({ ...current, notifications })),
+      onError: (error) => notify(`Ticket data could not be synchronized: ${firebaseErrorMessage(error)}`, 'error')
+    });
+  }, [session?.role, session?.email]);
+
+  useEffect(() => {
+    if (!session || !firebaseConfigured) return undefined;
+    let active = true;
+    const refreshAnnouncements = async () => {
+      try {
+        const announcements = await firebaseListContent('announcements', session.role !== 'admin');
+        if (active) setData((current) => ({ ...current, announcements }));
+      } catch {
+        // Keep the last synchronized announcement list if a refresh is temporarily unavailable.
+      }
+    };
+    const interval = window.setInterval(refreshAnnouncements, session.role === 'admin' ? 30000 : 10000);
+    window.addEventListener('focus', refreshAnnouncements);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      window.removeEventListener('focus', refreshAnnouncements);
+    };
+  }, [session?.role]);
+
   const notify = (message, type = 'success') => setToast({ message, type });
 
   const updateData = (key, value) => {
     setData((current) => ({ ...current, [key]: value }));
+  };
+
+  const createTicket = async (values) => {
+    if (firebaseConfigured) return firebaseCreateTicket(values);
+    const now = new Date().toISOString();
+    const ticketId = `TKT-${globalThis.crypto?.randomUUID?.().slice(0, 8).toUpperCase() || Date.now()}`;
+    const ticket = {
+      ...values,
+      id: ticketId,
+      owner: session.email,
+      attachment: values.attachments[0] || null,
+      status: 'Pending',
+      createdAt: now,
+      updatedAt: now,
+      manuallyArchived: false,
+      statusHistory: [{ from: null, to: 'Pending', changedAt: now, changedBy: session.name }]
+    };
+    setData((current) => ({
+      ...current,
+      tickets: [ticket, ...current.tickets],
+      notifications: [{
+        id: `note-${ticketId}-received`, owner: 'admin', title: `New Ticket ${ticketId} Received`,
+        message: `${session.name} submitted: "${ticket.subject}"`, date: now, read: false, ticketId
+      }, ...current.notifications]
+    }));
+    return ticket;
+  };
+
+  const sendTicketMessage = async (ticket, body) => {
+    const values = { author: session.name, body, isSupport: session.role === 'admin' };
+    if (firebaseConfigured) return firebaseSendTicketMessage(ticket, values);
+    const now = new Date().toISOString();
+    const message = {
+      id: `msg-${globalThis.crypto?.randomUUID?.() || Date.now()}`,
+      ticketId: ticket.id,
+      author: values.author,
+      owner: session.email,
+      isSupport: values.isSupport,
+      body,
+      createdAt: now
+    };
+    const nextStatus = values.isSupport && ticket.status === 'Pending' ? 'In Progress' : ticket.status;
+    const updatedTicket = {
+      ...ticket,
+      updatedAt: now,
+      status: nextStatus,
+      ...(nextStatus !== ticket.status ? {
+        statusHistory: [...(ticket.statusHistory || []), { from: ticket.status, to: nextStatus, changedAt: now, changedBy: session.name }]
+      } : {})
+    };
+    setData((current) => ({
+      ...current,
+      messages: [...current.messages, message],
+      tickets: current.tickets.map((item) => item.id === ticket.id ? updatedTicket : item),
+      notifications: values.isSupport ? [{
+        id: `note-${message.id}`, owner: ticket.owner, title: 'New support reply',
+        message: `${ticket.id}: ${ticket.subject}. An administrator replied to your ticket.`,
+        date: now, read: false, ticketId: ticket.id
+      }, ...current.notifications] : current.notifications
+    }));
+    return message;
+  };
+
+  const setTicketStatus = async (ticketId, status) => {
+    const ticket = data.tickets.find((item) => item.id === ticketId);
+    if (!ticket) throw new Error('This ticket is no longer available.');
+    if (firebaseConfigured) return firebaseSetTicketStatus(ticket, status, session.name || 'Administrator');
+    if (ticket.status === status) return;
+    const now = new Date().toISOString();
+    const eventId = globalThis.crypto?.randomUUID?.() || Date.now();
+    setData((current) => ({
+      ...current,
+      tickets: current.tickets.map((item) => item.id === ticketId ? {
+        ...item, status, updatedAt: now,
+        statusHistory: [...(item.statusHistory || []), { from: item.status, to: status, changedAt: now, changedBy: session.name }]
+      } : item),
+      notifications: [{
+        id: `note-${ticketId}-status-${eventId}`, owner: ticket.owner,
+        title: `${ticketId} status updated`,
+        message: `${ticketId}: ${ticket.subject}. An administrator changed the status to ${status}.`,
+        date: now, read: false, ticketId
+      }, ...current.notifications]
+    }));
+  };
+
+  const archiveTicket = async (ticketId, archived) => {
+    const ticket = data.tickets.find((item) => item.id === ticketId);
+    if (!ticket) throw new Error('This ticket is no longer available.');
+    if (firebaseConfigured) return firebaseSetTicketArchived(ticket, archived);
+    const now = new Date().toISOString();
+    setData((current) => ({
+      ...current,
+      tickets: current.tickets.map((item) => item.id === ticketId ? { ...item, manuallyArchived: archived, updatedAt: now } : item),
+      notifications: archived ? [{
+        id: `note-${ticketId}-archive-${globalThis.crypto?.randomUUID?.() || Date.now()}`,
+        owner: ticket.owner, title: 'Ticket archived',
+        message: `${ticketId}: ${ticket.subject}. An administrator archived your ticket.`,
+        date: now, read: false, ticketId
+      }, ...current.notifications] : current.notifications
+    }));
+  };
+
+  const hideTicket = async (ticketId) => {
+    if (firebaseConfigured) return firebaseHideTicketForStudent(ticketId);
+    setData((current) => ({
+      ...current,
+      tickets: current.tickets.map((ticket) => ticket.id === ticketId ? { ...ticket, studentHidden: true } : ticket)
+    }));
+  };
+
+  const removeTicket = async (ticket) => {
+    if (firebaseConfigured) return firebaseDeleteTicket(ticket);
+    setData((current) => ({
+      ...current,
+      tickets: current.tickets.filter((item) => item.id !== ticket.id),
+      messages: current.messages.filter((item) => item.ticketId !== ticket.id),
+      notifications: current.notifications.filter((item) => item.ticketId !== ticket.id)
+    }));
+  };
+
+  const setNotificationRead = async (id, read) => {
+    if (firebaseConfigured) return firebaseSetNotificationRead(id, read);
+    setData((current) => ({
+      ...current,
+      notifications: current.notifications.map((item) => item.id === id ? { ...item, read } : item)
+    }));
+  };
+
+  const removeNotification = async (id) => {
+    if (firebaseConfigured) return firebaseDeleteNotification(id);
+    setData((current) => ({
+      ...current,
+      notifications: current.notifications.filter((item) => item.id !== id)
+    }));
+  };
+
+  const publishAnnouncement = async (announcement) => {
+    if (firebaseConfigured) return;
+    const publicationDate = new Date(announcement.publishedAt).toLocaleString();
+    setData((current) => {
+      const existingIds = new Set(current.notifications.map((notification) => notification.id));
+      const newNotifications = current.students
+        .filter((student) => student.active !== false && student.email)
+        .map((student) => ({
+          id: `announcement-${announcement.notificationEventId || announcement.id}-${student.id}`,
+          owner: student.email,
+          title: announcement.title,
+          message: `${announcement.summary || ''}\nPublished ${publicationDate}.`,
+          date: new Date().toISOString(),
+          read: false,
+          announcementId: announcement.id
+        }))
+        .filter((notification) => !existingIds.has(notification.id));
+      return { ...current, notifications: [...newNotifications, ...current.notifications] };
+    });
   };
 
   const login = (role, name, email, verified = true, profile = {}) => {
@@ -389,7 +583,16 @@ export function App() {
     selected,
     createContent: firebaseCreateContent,
     updateContent: firebaseUpdateContent,
-    deleteContent: firebaseDeleteContent
+    deleteContent: firebaseDeleteContent,
+    createTicket,
+    sendTicketMessage,
+    setTicketStatus,
+    archiveTicket,
+    hideTicket,
+    removeTicket,
+    setNotificationRead,
+    removeNotification,
+    publishAnnouncement
   };
 
   if (!session) {

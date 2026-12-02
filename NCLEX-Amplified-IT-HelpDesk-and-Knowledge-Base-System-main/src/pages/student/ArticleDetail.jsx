@@ -94,9 +94,7 @@ export function ArticleDetail({ setView, data, selected, admin = false }) {
       />
 
       <article className="panel article-body-panel">
-        <div className="article-lead-summary">
-          <p>{article.summary}</p>
-        </div>
+        <RichTextContent className="article-lead-summary" content={article.summary} />
 
         <RichTextContent className="article-main-text" content={article.content} />
 
@@ -176,7 +174,7 @@ export function ArticleDetail({ setView, data, selected, admin = false }) {
             {relatedArticles.map((item) => (
               <article className="article-card" key={item.id}>
                 <h3 className="article-card-title">{item.title}</h3>
-                <p className="article-card-summary">{item.summary}</p>
+                <RichText as="div" className="article-card-summary" content={item.summary} />
                 <div className="article-card-footer">
                   <span className="article-date">Updated {fmt(item.updatedAt)}</span>
                   <button

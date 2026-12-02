@@ -1,5 +1,10 @@
 export const ANNOUNCEMENT_TIME_ZONE = 'Asia/Manila';
 
+const asDate = (value) => {
+  const date = value instanceof Date ? value : value?.toDate?.() || new Date(value);
+  return Number.isFinite(date.getTime()) ? date : null;
+};
+
 const manilaParts = (date) => {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: ANNOUNCEMENT_TIME_ZONE,
@@ -14,8 +19,8 @@ const manilaParts = (date) => {
 };
 
 export const toManilaDateTimeInput = (value = new Date()) => {
-  const date = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
+  const date = asDate(value);
+  if (!date) return '';
   const parts = manilaParts(date);
   return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
 };
@@ -47,8 +52,8 @@ export const fromManilaDateTimeInput = (value) => {
 
 export const formatManilaDateTime = (value, options = {}) => {
   if (!value) return '';
-  const date = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
+  const date = asDate(value);
+  if (!date) return '';
   return new Intl.DateTimeFormat('en-PH', {
     timeZone: ANNOUNCEMENT_TIME_ZONE,
     dateStyle: 'medium',
@@ -59,24 +64,31 @@ export const formatManilaDateTime = (value, options = {}) => {
 
 export const isAnnouncementExpired = (announcement, now = Date.now()) => {
   const expiration = announcement?.expirationDate || announcement?.expiresAt;
-  return Boolean(expiration && new Date(expiration).getTime() <= now);
+  const date = expiration ? asDate(expiration) : null;
+  return Boolean(expiration && (!date || date.getTime() <= now));
 };
 
 export const isAnnouncementActive = (announcement, now = Date.now()) => {
   if (!announcement?.published || announcement.archived || isAnnouncementExpired(announcement, now)) return false;
-  const publication = new Date(announcement.publishedAt || announcement.date).getTime();
-  return Number.isFinite(publication) && publication <= now;
+  const publication = asDate(announcement.publishedAt || announcement.date);
+  return Boolean(publication && publication.getTime() <= now);
+};
+
+export const isAnnouncementScheduled = (announcement, now = Date.now()) => {
+  if (!announcement?.published || announcement.archived) return false;
+  const publication = asDate(announcement.publishedAt || announcement.date);
+  return Boolean(publication && publication.getTime() > now);
 };
 
 export const nextAnnouncementBoundary = (announcements, now = Date.now()) => {
   let next = Infinity;
   for (const announcement of announcements || []) {
     if (!announcement?.published || announcement.archived) continue;
-    const publication = new Date(announcement.publishedAt || announcement.date).getTime();
+    const publication = asDate(announcement.publishedAt || announcement.date)?.getTime();
     const expirationValue = announcement.expirationDate || announcement.expiresAt;
-    const expiration = expirationValue ? new Date(expirationValue).getTime() : NaN;
-    if (Number.isFinite(publication) && publication > now) next = Math.min(next, publication);
-    if (Number.isFinite(expiration) && expiration > now) next = Math.min(next, expiration);
+    const expiration = expirationValue ? asDate(expirationValue)?.getTime() : NaN;
+    if (publication && publication > now) next = Math.min(next, publication);
+    if (expiration && expiration > now) next = Math.min(next, expiration);
   }
   return Number.isFinite(next) ? next : null;
 };
@@ -89,7 +101,7 @@ export const validateAnnouncementTimes = ({
   preservedExpirationDate
 }, now = new Date()) => {
   const publication = preservedPublishedAt
-    ? new Date(preservedPublishedAt)
+    ? asDate(preservedPublishedAt)
     : fromManilaDateTimeInput(publishedAt);
   if (!publication) return { error: 'Enter a valid publication date and time.' };
 
@@ -100,7 +112,7 @@ export const validateAnnouncementTimes = ({
 
   const effectivePublication = publishImmediately ? now : publication;
   const expiration = expirationDate
-    ? preservedExpirationDate ? new Date(preservedExpirationDate) : fromManilaDateTimeInput(expirationDate)
+    ? preservedExpirationDate ? asDate(preservedExpirationDate) : fromManilaDateTimeInput(expirationDate)
     : null;
   if (expirationDate && !expiration) return { error: 'Enter a valid expiration date and time.' };
   if (expiration && expiration.getTime() <= now.getTime()) {
@@ -112,7 +124,7 @@ export const validateAnnouncementTimes = ({
 
   return {
     error: null,
-    publishedAt: publishImmediately ? now.toISOString() : preservedPublishedAt || effectivePublication.toISOString(),
-    expirationDate: expiration ? preservedExpirationDate || expiration.toISOString() : null
+    publishedAt: (publishImmediately ? now : effectivePublication).toISOString(),
+    expirationDate: expiration ? expiration.toISOString() : null
   };
 };

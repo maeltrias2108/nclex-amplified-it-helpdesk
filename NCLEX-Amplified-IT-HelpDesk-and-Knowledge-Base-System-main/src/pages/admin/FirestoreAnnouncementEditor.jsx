@@ -14,7 +14,8 @@ export function FirestoreAnnouncementEditor({
   notify,
   selected,
   createContent,
-  updateContent
+  updateContent,
+  publishAnnouncement
 }) {
   const existingId = selected?.announcementId;
   const existing = (data.announcements || []).find((a) => a.id === existingId);
@@ -109,7 +110,7 @@ export function FirestoreAnnouncementEditor({
     setSaving(true);
 
     try {
-      const now = new Date().toISOString();
+      const savedAt = new Date().toISOString();
       const payload = {
         title: form.title.trim(),
         summary: form.summary.trim(),
@@ -121,13 +122,22 @@ export function FirestoreAnnouncementEditor({
         published: form.published !== false,
         archived: form.archived === true
       };
+      const newlyPublished = payload.published && !payload.archived && (!existing || existing.published !== true);
+      payload.notificationEventId = newlyPublished
+        ? globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`
+        : existing?.notificationEventId || null;
+      const scheduledNotificationPending = Boolean(
+        existing?.notificationPending && new Date(payload.publishedAt).getTime() > Date.now()
+      );
+      payload.notificationPending = newlyPublished || scheduledNotificationPending;
 
+      let announcementId = existing?.id;
       if (existing) {
         if (updateContent) {
           await updateContent('announcements', existing.id, payload);
         }
         const updated = data.announcements.map((a) =>
-          a.id === existing.id ? { ...a, ...payload, updatedAt: now } : a
+          a.id === existing.id ? { ...a, ...payload, updatedAt: savedAt } : a
         );
         updateData('announcements', updated);
         notify('Announcement updated successfully.');
@@ -137,9 +147,14 @@ export function FirestoreAnnouncementEditor({
           const resId = await createContent('announcements', payload);
           if (resId) newId = resId;
         }
-        const newRecord = { ...payload, id: newId, createdAt: now, updatedAt: now };
+        announcementId = newId;
+        const newRecord = { ...payload, id: newId, createdAt: savedAt, updatedAt: savedAt };
         updateData('announcements', [newRecord, ...data.announcements]);
         notify('Announcement created successfully.');
+      }
+
+      if (newlyPublished && new Date(payload.publishedAt).getTime() <= Date.now()) {
+        await publishAnnouncement?.({ ...payload, id: announcementId, publishedAt: payload.publishedAt });
       }
 
       setView('admin-announcements');

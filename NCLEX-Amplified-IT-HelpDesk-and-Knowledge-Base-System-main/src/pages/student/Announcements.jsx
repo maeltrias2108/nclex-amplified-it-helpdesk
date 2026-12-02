@@ -86,7 +86,7 @@ export function Announcements({ data, setView, contentState }) {
                 </div>
 
                 <h2 className="announcement-card-title">{item.title}</h2>
-                {item.summary && <p className="announcement-card-summary">{item.summary}</p>}
+                {item.summary && <p className="announcement-card-summary">{richTextToPlainText(item.summary)}</p>}
 
                 <RichTextContent className="announcement-card-body" content={item.content} />
 
